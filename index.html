@@ -279,6 +279,9 @@
                 <button type="button" onclick="openBookFormModal()" class="px-2.5 py-1 rounded-lg bg-slate-950 text-amber-400 hover:bg-slate-900 transition-colors">
                     <i class="fa-solid fa-plus mr-1"></i> เพิ่มหนังสือใหม่
                 </button>
+                <button type="button" onclick="openCategoryManagerModal()" class="px-2.5 py-1 rounded-lg bg-slate-900/15 text-slate-950 hover:bg-slate-900/25 border border-slate-950/20 transition-colors">
+                    <i class="fa-solid fa-tags mr-1"></i> จัดการหมวดหมู่
+                </button>
                 <button type="button" onclick="syncToCloud(false)" class="px-2.5 py-1 rounded-lg bg-white/90 text-slate-900 hover:bg-white transition-colors">
                     <i class="fa-solid fa-cloud-arrow-up mr-1"></i> ซิงค์ขึ้น Cloud
                 </button>
@@ -348,11 +351,21 @@
 
         <!-- CATEGORY FILTER & VIEW MODE TOOLBAR -->
         <section class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div id="categoryFilterContainer" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+            <div class="flex-1 min-w-0 flex items-center gap-1.5">
+                <button type="button" onclick="scrollCategories(-220)" title="เลื่อนซ้าย" class="w-8 h-8 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-500 text-slate-600 dark:text-amber-400 flex items-center justify-center shrink-0 shadow-sm transition-colors">
+                    <i class="fa-solid fa-chevron-left text-xs"></i>
+                </button>
+
+                <div id="categoryFilterContainer" class="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth pb-1"></div>
+
+                <button type="button" onclick="scrollCategories(220)" title="เลื่อนขวา" class="w-8 h-8 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-500 text-slate-600 dark:text-amber-400 flex items-center justify-center shrink-0 shadow-sm transition-colors">
+                    <i class="fa-solid fa-chevron-right text-xs"></i>
+                </button>
+            </div>
 
             <div class="flex items-center justify-between gap-3 shrink-0">
-                <span id="resultCountText" class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium">แสดง 0 รายการ</span>
-                <div class="flex items-center gap-1 bg-slate-200/80 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 rounded-xl">
+                <span id="resultCountText" class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">แสดง 0 รายการ</span>
+                <div class="flex items-center gap-1 bg-slate-200/80 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 rounded-xl shrink-0">
                     <button type="button" onclick="setViewMode('shelf')" id="btnViewShelf" title="มุมมองชั้นวางหรู 3D" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-400 shadow-sm transition-all flex items-center gap-1.5">
                         <i class="fa-solid fa-swatchbook"></i> <span class="hidden sm:inline">ชั้นวางหรู 3D</span>
                     </button>
@@ -717,6 +730,7 @@ function doGet(e) {
     const metaSheet = getOrCreateSheet(ss, 'Settings', ['key', 'value']);
 
     let coAdmins = [];
+    let categories = null;
     let revision = '0';
     const metaRows = metaSheet.getDataRange().getValues();
     metaRows.forEach(r => {
@@ -725,6 +739,9 @@ function doGet(e) {
       }
       if (r[0] === 'revision' && r[1]) {
         revision = String(r[1]);
+      }
+      if (r[0] === 'categories' && r[1]) {
+        try { categories = JSON.parse(String(r[1])); } catch (catErr) {}
       }
     });
 
@@ -756,6 +773,7 @@ function doGet(e) {
       revision: revision,
       books: books,
       admins: [...SUPER_ADMIN_EMAILS, ...coAdmins],
+      categories: categories,
       timestamp: new Date().toISOString()
     });
   } catch (err) {
@@ -847,6 +865,9 @@ function doPost(e) {
 
     upsertMetaValue(metaSheet, 'coAdmins', nextCoAdmins.join(','));
     upsertMetaValue(metaSheet, 'revision', newRevision);
+    if (Array.isArray(payload.categories) && payload.categories.length > 0) {
+      upsertMetaValue(metaSheet, 'categories', JSON.stringify(payload.categories));
+    }
 
     if (Array.isArray(payload.books)) {
       const values = [BOOK_HEADERS];
@@ -938,6 +959,68 @@ function jsonResponse(obj) {
         </div>
     </div>
 
+    <!-- ==================== MODAL 6: CATEGORY MANAGER (ADMIN) ==================== -->
+    <div id="categoryManagerModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-amber-500/30 rounded-3xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <h2 class="font-bold text-base sm:text-lg text-slate-900 dark:text-white flex items-center gap-2">
+                    <i class="fa-solid fa-tags text-amber-500"></i> <span>จัดการหมวดหมู่หนังสือ (Admin)</span>
+                </h2>
+                <button type="button" onclick="closeModal('categoryManagerModal')" class="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-rose-500 flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="p-5 sm:p-6 overflow-y-auto space-y-5">
+                <form id="categoryForm" onsubmit="handleSaveCategory(event)" class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-amber-500/30 space-y-3">
+                    <input type="hidden" id="catEditIdInput">
+                    <p id="catFormTitle" class="text-xs font-bold text-amber-600 dark:text-amber-400">
+                        <i class="fa-solid fa-folder-plus mr-1"></i> เพิ่มหมวดหมู่ใหม่
+                    </p>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div class="sm:col-span-2">
+                            <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">ชื่อหมวดหมู่ *</label>
+                            <input id="catNameInput" type="text" required placeholder="เช่น คู่มือการสอน / ภาษาอังกฤษ" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:border-amber-500 focus:outline-none text-xs sm:text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">ไอคอน</label>
+                            <select id="catIconInput" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:border-amber-500 focus:outline-none text-xs sm:text-sm">
+                                <option value="fa-book">หนังสือ</option>
+                                <option value="fa-microchip">เทคโนโลยี / AI</option>
+                                <option value="fa-atom">วิทยาศาสตร์</option>
+                                <option value="fa-chart-line">ธุรกิจ</option>
+                                <option value="fa-landmark">ประวัติศาสตร์</option>
+                                <option value="fa-feather-pointed">วรรณกรรม</option>
+                                <option value="fa-brain">จิตวิทยา</option>
+                                <option value="fa-graduation-cap">การศึกษา</option>
+                                <option value="fa-language">ภาษา</option>
+                                <option value="fa-palette">ศิลปะ</option>
+                                <option value="fa-heart-pulse">สุขภาพ</option>
+                                <option value="fa-folder-open">ทั่วไป</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-end gap-2 pt-1">
+                        <button type="button" id="catCancelEditBtn" onclick="resetCategoryForm()" class="hidden px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium">
+                            ยกเลิกแก้ไข
+                        </button>
+                        <button type="submit" id="catSaveBtn" class="px-4 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white text-xs font-semibold shadow">
+                            <i class="fa-solid fa-plus mr-1"></i> เพิ่มหมวดหมู่
+                        </button>
+                    </div>
+                </form>
+
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                        <span class="font-semibold">รายการหมวดหมู่ทั้งหมด</span>
+                        <span id="catManagerCount">0 หมวดหมู่</span>
+                    </div>
+                    <div id="categoryManagerList" class="space-y-2"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- ==================== TOAST NOTIFICATION CONTAINER ==================== -->
     <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-xs sm:max-w-sm pointer-events-none"></div>
 
@@ -961,7 +1044,8 @@ function jsonResponse(obj) {
             ADMIN_TOKEN: 'chanto_elibrary_admin_token_v3',
             SETTINGS: 'chanto_elibrary_settings_v3',
             THEME: 'chanto_elibrary_theme_v3',
-            VIEW_MODE: 'chanto_elibrary_view_v3'
+            VIEW_MODE: 'chanto_elibrary_view_v3',
+            CATEGORIES: 'chanto_elibrary_categories_v3'
         };
 
         function isRunningInsideIframe() {
@@ -972,7 +1056,7 @@ function jsonResponse(obj) {
             }
         }
 
-        const CATEGORIES = [
+        const DEFAULT_CATEGORIES = [
             { id: 'all', name: 'ทั้งหมด', icon: 'fa-layer-group' },
             { id: 'tech', name: 'เทคโนโลยี & AI', icon: 'fa-microchip' },
             { id: 'science', name: 'วิทยาศาสตร์ & ดาราศาสตร์', icon: 'fa-atom' },
@@ -981,6 +1065,7 @@ function jsonResponse(obj) {
             { id: 'literature', name: 'วรรณกรรม & เรื่องสั้น', icon: 'fa-feather-pointed' },
             { id: 'selfdev', name: 'จิตวิทยา & พัฒนาตนเอง', icon: 'fa-brain' }
         ];
+        let CATEGORIES = [...DEFAULT_CATEGORIES];
 
         const DEFAULT_BOOKS = [
             {
@@ -1180,6 +1265,182 @@ function jsonResponse(obj) {
             }
             state.books = [...DEFAULT_BOOKS];
             state.hasCustomLocalEdits = false;
+        }
+
+        function loadCategories() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEYS.CATEGORIES);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        const hasAll = parsed.some(c => c.id === 'all');
+                        CATEGORIES = hasAll
+                            ? parsed
+                            : [{ id: 'all', name: 'ทั้งหมด', icon: 'fa-layer-group' }, ...parsed];
+                        renderBookCategoryOptions();
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.error('Load categories error:', e);
+            }
+            CATEGORIES = [...DEFAULT_CATEGORIES];
+            renderBookCategoryOptions();
+        }
+
+        function saveCategoriesToLocal() {
+            try {
+                localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(CATEGORIES));
+            } catch (e) {
+                console.error('Save categories error:', e);
+            }
+        }
+
+        function renderBookCategoryOptions() {
+            const selectEl = document.getElementById('bookCategoryInput');
+            if (!selectEl) return;
+            const prevVal = selectEl.value;
+            const editableCats = CATEGORIES.filter(c => c.id !== 'all');
+            selectEl.innerHTML = editableCats.map(c =>
+                `<option value="${c.id}">${c.name}</option>`
+            ).join('');
+            if (prevVal && editableCats.some(c => c.id === prevVal)) {
+                selectEl.value = prevVal;
+            }
+        }
+
+        function openCategoryManagerModal() {
+            if (!isCurrentUserAdmin()) {
+                showToast('สงวนสิทธิ์เฉพาะผู้ดูแลระบบเท่านั้น', 'error');
+                return;
+            }
+            resetCategoryForm();
+            renderCategoryManagerList();
+            document.getElementById('categoryManagerModal').classList.remove('hidden');
+        }
+
+        function resetCategoryForm() {
+            const idEl = document.getElementById('catEditIdInput');
+            const nameEl = document.getElementById('catNameInput');
+            const iconEl = document.getElementById('catIconInput');
+            const titleEl = document.getElementById('catFormTitle');
+            const saveBtn = document.getElementById('catSaveBtn');
+            const cancelBtn = document.getElementById('catCancelEditBtn');
+            if (idEl) idEl.value = '';
+            if (nameEl) nameEl.value = '';
+            if (iconEl) iconEl.value = 'fa-book';
+            if (titleEl) titleEl.innerHTML = '<i class="fa-solid fa-folder-plus mr-1"></i> เพิ่มหมวดหมู่ใหม่';
+            if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-plus mr-1"></i> เพิ่มหมวดหมู่';
+            if (cancelBtn) cancelBtn.classList.add('hidden');
+        }
+
+        function editCategory(catId) {
+            const cat = CATEGORIES.find(c => c.id === catId);
+            if (!cat || cat.id === 'all') return;
+            document.getElementById('catEditIdInput').value = cat.id;
+            document.getElementById('catNameInput').value = cat.name;
+            document.getElementById('catIconInput').value = cat.icon || 'fa-book';
+            document.getElementById('catFormTitle').innerHTML = '<i class="fa-solid fa-pen-to-square mr-1"></i> แก้ไขหมวดหมู่';
+            document.getElementById('catSaveBtn').innerHTML = '<i class="fa-solid fa-floppy-disk mr-1"></i> บันทึกการแก้ไข';
+            document.getElementById('catCancelEditBtn').classList.remove('hidden');
+            document.getElementById('catNameInput').focus();
+        }
+
+        function handleSaveCategory(event) {
+            event.preventDefault();
+            if (!isCurrentUserAdmin()) return;
+
+            const editId = document.getElementById('catEditIdInput').value.trim();
+            const name = document.getElementById('catNameInput').value.trim();
+            const icon = document.getElementById('catIconInput').value || 'fa-book';
+            if (!name) return;
+
+            if (editId) {
+                const idx = CATEGORIES.findIndex(c => c.id === editId);
+                if (idx !== -1) {
+                    CATEGORIES[idx] = { ...CATEGORIES[idx], name, icon };
+                    showToast(`แก้ไขหมวดหมู่ "${name}" เรียบร้อยแล้ว`, 'success');
+                }
+            } else {
+                const newId = 'cat-' + Date.now();
+                CATEGORIES.push({ id: newId, name, icon });
+                showToast(`เพิ่มหมวดหมู่ "${name}" เรียบร้อยแล้ว`, 'success');
+            }
+
+            saveCategoriesToLocal();
+            renderBookCategoryOptions();
+            renderCategoryManagerList();
+            resetCategoryForm();
+            renderAll();
+            triggerRealtimeSave(true);
+        }
+
+        function deleteCategory(catId) {
+            if (!isCurrentUserAdmin() || catId === 'all') return;
+            const cat = CATEGORIES.find(c => c.id === catId);
+            if (!cat) return;
+
+            const editableCats = CATEGORIES.filter(c => c.id !== 'all');
+            if (editableCats.length <= 1) {
+                showToast('ต้องมีหมวดหมู่เหลืออย่างน้อย 1 หมวดหมู่', 'error');
+                return;
+            }
+
+            const count = state.books.filter(b => b.category === catId).length;
+            const fallbackCat = editableCats.find(c => c.id !== catId);
+
+            if (count > 0) {
+                if (!confirm(`หมวดหมู่ "${cat.name}" มีหนังสือ ${count} เล่ม
+ต้องการลบและย้ายหนังสือไปที่หมวดหมู่ "${fallbackCat.name}" หรือไม่?`)) return;
+                state.books = state.books.map(b => b.category === catId ? { ...b, category: fallbackCat.id, updatedAt: Date.now() } : b);
+                saveBooksToLocal(true);
+            } else {
+                if (!confirm(`ยืนยันการลบหมวดหมู่ "${cat.name}" ใช่หรือไม่?`)) return;
+            }
+
+            CATEGORIES = CATEGORIES.filter(c => c.id !== catId);
+            if (state.currentCategory === catId) state.currentCategory = 'all';
+
+            saveCategoriesToLocal();
+            renderBookCategoryOptions();
+            renderCategoryManagerList();
+            renderAll();
+            showToast(`ลบหมวดหมู่ "${cat.name}" เรียบร้อยแล้ว`, 'info');
+            triggerRealtimeSave(true);
+        }
+
+        function renderCategoryManagerList() {
+            const listEl = document.getElementById('categoryManagerList');
+            const countEl = document.getElementById('catManagerCount');
+            if (!listEl) return;
+
+            const editableCats = CATEGORIES.filter(c => c.id !== 'all');
+            if (countEl) countEl.textContent = `${editableCats.length} หมวดหมู่`;
+
+            listEl.innerHTML = editableCats.map(cat => {
+                const bookCount = state.books.filter(b => b.category === cat.id).length;
+                return `
+                    <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                                <i class="fa-solid ${cat.icon || 'fa-book'}"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="font-semibold text-xs sm:text-sm text-slate-900 dark:text-white truncate">${cat.name}</p>
+                                <p class="text-[11px] text-slate-500 dark:text-slate-400">หนังสือ ${bookCount} เล่ม</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button type="button" onclick="editCategory('${cat.id}')" title="แก้ไขหมวดหมู่" class="px-2.5 py-1.5 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500 hover:text-white text-xs transition-colors">
+                                <i class="fa-solid fa-pen"></i>
+                            </button>
+                            <button type="button" onclick="deleteCategory('${cat.id}')" title="ลบหมวดหมู่" class="px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white text-xs transition-colors">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
         }
 
         function saveBooksToLocal(markEdited = true) {
@@ -1687,6 +1948,15 @@ function jsonResponse(obj) {
                     state.knownRevision = String(data.revision);
                 }
 
+                if (Array.isArray(data.categories) && data.categories.length > 0) {
+                    const hasAll = data.categories.some(c => c.id === 'all');
+                    CATEGORIES = hasAll
+                        ? data.categories
+                        : [{ id: 'all', name: 'ทั้งหมด', icon: 'fa-layer-group' }, ...data.categories];
+                    saveCategoriesToLocal();
+                    renderBookCategoryOptions();
+                }
+
                 if (Array.isArray(data.admins)) {
                     const remoteCoAdmins = data.admins
                         .map(e => String(e).trim().toLowerCase())
@@ -1787,7 +2057,8 @@ function jsonResponse(obj) {
                     authToken: state.adminToken || '',
                     adminEmail: state.user.email,
                     coAdmins: state.settings.coAdminEmails || [],
-                    books: cleanBooks
+                    books: cleanBooks,
+                    categories: CATEGORIES
                 };
 
                 const res = await fetch(url, {
@@ -2061,6 +2332,7 @@ function jsonResponse(obj) {
                 return;
             }
 
+            renderBookCategoryOptions();
             const form = document.getElementById('bookForm');
             const titleEl = document.getElementById('bookFormModalTitle');
             if (form) form.reset();
@@ -2325,8 +2597,10 @@ function jsonResponse(obj) {
 
         function updateStats() {
             const totalBooksEl = document.getElementById('statTotalBooks');
+            const totalCatsEl = document.getElementById('statTotalCategories');
             const totalViewsEl = document.getElementById('statTotalViews');
             if (totalBooksEl) totalBooksEl.textContent = state.books.length.toLocaleString();
+            if (totalCatsEl) totalCatsEl.textContent = Math.max(0, CATEGORIES.length - 1).toLocaleString();
             if (totalViewsEl) {
                 const totalViews = state.books.reduce((sum, b) => sum + (Number(b.views) || 0), 0);
                 totalViewsEl.textContent = totalViews.toLocaleString();
@@ -2395,6 +2669,15 @@ function jsonResponse(obj) {
                     </button>
                 `;
             }).join('');
+        }
+
+        function scrollCategories(amount) {
+            const container = document.getElementById('categoryFilterContainer');
+            if (!container) return;
+            container.scrollBy({
+                left: amount,
+                behavior: 'smooth'
+            });
         }
 
         function selectCategory(catId) {
@@ -2679,6 +2962,7 @@ function jsonResponse(obj) {
             }
             initTheme();
             loadSettings();
+            loadCategories();
             loadBooks();
 
             const savedView = localStorage.getItem(STORAGE_KEYS.VIEW_MODE);
